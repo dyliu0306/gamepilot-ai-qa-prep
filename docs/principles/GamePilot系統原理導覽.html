@@ -1,0 +1,609 @@
+<meta charset="utf-8">
+<title>GamePilot 系統原理導覽</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* 版面：左側固定目錄＋右側單欄內容；流程模擬器用橫向節點列＋下方細節面板 */
+:root{
+  --bg:#f6f7f9; --panel:#ffffff; --fg:#1d2430; --muted:#5b6575; --line:#d9dee6;
+  --accent:#2f6fde; --accent-soft:#e6eefc; --ok:#1f8a4c; --ok-soft:#e3f4ea; --warn:#b26a00; --warn-soft:#fbf0dc;
+  --llm:#8a3fd1; --llm-soft:#f1e8fb; --code-bg:#f0f2f5; --skip:#aab2bf;
+  --sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#14171c; --panel:#1c2027; --fg:#e4e8ee; --muted:#9aa4b3; --line:#323844;
+  --accent:#6d9cf0; --accent-soft:#1f2b40; --ok:#4cc27e; --ok-soft:#18301f; --warn:#e3a640; --warn-soft:#33281a;
+  --llm:#b98af0; --llm-soft:#2a2035; --code-bg:#11141a; --skip:#596273; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#14171c; --panel:#1c2027; --fg:#e4e8ee; --muted:#9aa4b3; --line:#323844;
+  --accent:#6d9cf0; --accent-soft:#1f2b40; --ok:#4cc27e; --ok-soft:#18301f; --warn:#e3a640; --warn-soft:#33281a;
+  --llm:#b98af0; --llm-soft:#2a2035; --code-bg:#11141a; --skip:#596273; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:15px/1.7 var(--sans);margin:0}
+.wrap{display:grid;grid-template-columns:220px minmax(0,1fr);gap:32px;max-width:1240px;margin:0 auto;
+  padding-block:28px 80px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+nav.toc{position:sticky;top:calc(env(safe-area-inset-top,0px) + 20px);align-self:start;font-size:14px}
+nav.toc b{display:block;margin-bottom:8px}
+nav.toc a{display:block;color:var(--muted);text-decoration:none;padding:4px 8px;border-left:2px solid var(--line)}
+nav.toc a:hover,nav.toc a:focus-visible{color:var(--accent);border-left-color:var(--accent);outline:none}
+main{min-width:0}
+h1{font-size:28px;margin:0 0 6px;text-wrap:balance}
+h2{font-size:21px;margin:56px 0 10px;padding-top:8px;border-top:1px solid var(--line);text-wrap:balance}
+h3{font-size:16px;margin:24px 0 8px}
+p{max-width:72ch;margin:8px 0}
+.lead{color:var(--muted);max-width:72ch}
+code,.mono{font-family:var(--mono);font-size:.88em}
+code{background:var(--code-bg);padding:1px 5px;border-radius:4px}
+pre{background:var(--code-bg);border:1px solid var(--line);border-radius:6px;padding:12px 14px;overflow-x:auto;font:13px/1.55 var(--mono);margin:8px 0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px 18px}
+.tblwrap{overflow-x:auto;margin:10px 0}
+table{border-collapse:collapse;width:100%;font-size:14px;background:var(--panel)}
+th,td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+th{background:var(--code-bg);font-weight:600;white-space:nowrap}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:999px;border:1px solid currentColor;line-height:1.6;white-space:nowrap}
+.t-rule{color:var(--ok)} .t-llm{color:var(--llm)} .t-data{color:var(--accent)} .t-warn{color:var(--warn)}
+.legend{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0;font-size:13px;color:var(--muted)}
+button{font:inherit;cursor:pointer}
+.seg{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.seg button{border:1px solid var(--line);background:var(--panel);color:var(--fg);border-radius:6px;padding:5px 12px;font-size:14px}
+.seg button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.seg button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* 架構圖 */
+.arch{display:grid;gap:8px}
+.layer{display:grid;grid-template-columns:150px minmax(0,1fr);gap:10px;align-items:stretch}
+.layer>.lname{font-weight:700;font-size:14px;padding:8px 10px;border-radius:6px;background:var(--code-bg);display:flex;align-items:center}
+.boxes{display:flex;flex-wrap:wrap;gap:6px}
+.box{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:6px 10px;font-size:13px;text-align:left;color:var(--fg);min-width:0}
+.box small{display:block;color:var(--muted);font-family:var(--mono);font-size:11px}
+.box:hover,.box:focus-visible{border-color:var(--accent);outline:none}
+.box[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
+.box.llm{border-style:dashed;border-color:var(--llm)}
+.arrow{color:var(--muted);font-size:13px;padding-left:160px}
+#archInfo{margin-top:12px;min-height:90px}
+
+/* 流程模擬器 */
+.pipe{display:flex;gap:6px;overflow-x:auto;padding:6px 2px 10px}
+.node{flex:0 0 auto;width:118px;border:1px solid var(--line);border-radius:6px;background:var(--panel);padding:7px 8px;font-size:12.5px;color:var(--fg);text-align:left;position:relative}
+.node .n{font-family:var(--mono);font-size:11px;color:var(--muted)}
+.node.skip{color:var(--skip);border-style:dotted}
+.node.skip .n{color:var(--skip)}
+.node.llm:not(.skip){border-color:var(--llm)}
+.node.rule:not(.skip){border-color:var(--ok)}
+.node[aria-current="step"]{background:var(--accent-soft);border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.node:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ctrl{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:4px 0 10px}
+.ctrl button{border:1px solid var(--line);background:var(--panel);color:var(--fg);border-radius:6px;padding:4px 12px}
+.ctrl button:hover{border-color:var(--accent)}
+.stepcard{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.stepcard h3{margin-top:0}
+.kv{font-size:13px;color:var(--muted)}
+.kv b{color:var(--fg);font-weight:600}
+.query{font-size:17px;font-weight:600;padding:10px 14px;border-left:4px solid var(--accent);background:var(--panel);border-radius:0 6px 6px 0;margin:8px 0}
+.results{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;margin-top:8px}
+.res{border:1px solid var(--line);border-radius:6px;padding:8px 10px;background:var(--panel);font-size:13px}
+.res b{display:block;font-size:14px}
+.res span{color:var(--muted)}
+
+/* 排序決策器 */
+.decide{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.q{margin:10px 0}
+.q label{display:flex;gap:8px;align-items:center;cursor:pointer}
+.verdict{font-size:16px;font-weight:600}
+.bar{height:14px;border-radius:3px;background:var(--accent)}
+.barrow{display:grid;grid-template-columns:110px minmax(0,1fr) 46px;gap:8px;align-items:center;font-size:13px;margin:4px 0}
+
+/* 篩選條件 */
+.filters{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.fgroup h4{margin:0 0 6px;font-size:14px}
+.fgroup ul{margin:0;padding-left:18px;font-size:13px}
+.fgroup li{margin:2px 0}
+details{border:1px solid var(--line);border-radius:6px;background:var(--panel);padding:8px 12px;margin:8px 0}
+details summary{cursor:pointer;font-weight:600}
+.note{font-size:13px;color:var(--muted)}
+.callout{border-left:4px solid var(--warn);background:var(--warn-soft);padding:10px 14px;border-radius:0 6px 6px 0;margin:12px 0;max-width:80ch}
+
+@media (max-width:820px){
+  .wrap{grid-template-columns:minmax(0,1fr)}
+  nav.toc{position:static;display:flex;flex-wrap:wrap;gap:4px}
+  nav.toc b{width:100%}
+  nav.toc a{border:1px solid var(--line);border-radius:6px}
+  .layer{grid-template-columns:minmax(0,1fr)}
+  .arrow{padding-left:0}
+  .stepcard,.decide{grid-template-columns:minmax(0,1fr)}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<div class="wrap">
+<nav class="toc" aria-label="目錄">
+  <b>目錄</b>
+  <a href="#overview">1. 一句話總覽</a>
+  <a href="#arch">2. 系統分層</a>
+  <a href="#sim">3. 流程模擬器</a>
+  <a href="#plan">4. 決策層：計畫格式</a>
+  <a href="#filters">5. 篩選條件</a>
+  <a href="#sort">6. 排序策略</a>
+  <a href="#similar">7. 相似推薦</a>
+  <a href="#supp">8. 解讀與查核</a>
+  <a href="#events">9. 串流事件格式</a>
+  <a href="#data">10. 資料與快取</a>
+  <a href="#glossary">11. 名詞對照</a>
+</nav>
+
+<main>
+<h1>GamePilot 系統原理導覽</h1>
+<p class="lead">給組員看的內部說明，以 2026/12/3 的程式為準。內容依程式碼整理，範例結果取自實際測試紀錄。點按鈕可以切換情境、逐步看每一層在做什麼。</p>
+
+<!-- 1 -->
+<h2 id="overview">1. 一句話總覽</h2>
+<p>玩家打一句話，系統先把它翻成一份<b>查詢計畫（plan，JSON）</b>，再用計畫去<b>資料庫篩選、排序</b>，把遊戲卡片立刻送到畫面上；最後才請語言模型寫一段<b>解讀</b>，而且解讀裡的數字要逐句查核過才放行。</p>
+<div class="legend">
+  <span class="tag t-rule">規則</span>本機正規表示式與程式判斷，幾毫秒完成
+  <span class="tag t-llm">LLM</span>呼叫語言模型（SubQ、Gemini）
+  <span class="tag t-data">資料</span>查本機資料庫、模型分數
+</div>
+<p>設計上的三個原則：</p>
+<ol>
+  <li><b>能用規則就不問模型。</b>遊戲名稱、價格數字、「改依價格排」「回到上一步」這類確定的句子直接用規則處理，不等模型。</li>
+  <li><b>資料先出，文字後補（雙軌）。</b>卡片和清單不等模型；解讀寫好後才接在後面，所以模型慢或失敗都不會讓畫面空白。</li>
+  <li><b>模型只負責「理解」和「寫字」，不負責「挑遊戲」。</b>哪些遊戲入選、怎麼排，全部由程式和資料決定，模型不能自己加遊戲或數字。</li>
+</ol>
+
+<!-- 2 -->
+<h2 id="arch">2. 系統分層</h2>
+<p>點任一個方塊看它負責什麼、在哪個檔案。虛線框是會呼叫語言模型的部分。</p>
+<div class="panel">
+<div class="arch" id="arch-grid"></div>
+<div id="archInfo" class="panel" style="background:var(--code-bg)">點上面的方塊看說明。</div>
+</div>
+
+<!-- 3 -->
+<h2 id="sim">3. 流程模擬器</h2>
+<p>選一個情境，再按「下一步」或直接點節點。灰色虛線節點代表這個情境<b>跳過</b>那一步（例如規則命中就不呼叫模型）。</p>
+<div class="panel">
+  <div class="kv">情境</div>
+  <div class="seg" id="scenBtns" role="group" aria-label="選擇情境"></div>
+  <div id="acctWrap">
+    <div class="kv">帳號（只影響排序那一步）</div>
+    <div class="seg" id="acctBtns" role="group" aria-label="選擇帳號"></div>
+  </div>
+  <div class="query" id="queryText"></div>
+  <div class="pipe" id="pipe" role="list"></div>
+  <div class="ctrl">
+    <button id="prev" type="button">上一步</button>
+    <button id="next" type="button">下一步</button>
+    <span class="kv" id="stepPos"></span>
+  </div>
+  <div class="stepcard">
+    <div>
+      <h3 id="stTitle"></h3>
+      <div class="kv" id="stMeta"></div>
+      <p id="stDesc"></p>
+      <div id="stExtra"></div>
+    </div>
+    <div style="min-width:0">
+      <div class="kv"><b>這一步的輸出</b></div>
+      <pre id="stIO"></pre>
+    </div>
+  </div>
+</div>
+
+<!-- 4 -->
+<h2 id="plan">4. 決策層：查詢計畫（plan）格式</h2>
+<p>plan 是整個系統的中樞：理解層產生它，執行層只看它。來源有三種，優先順序由上到下：</p>
+<div class="tblwrap"><table>
+<tr><th>來源</th><th>什麼時候</th><th>檔案</th></tr>
+<tr><td><span class="tag t-rule">規則</span></td><td>口味編輯、改排序、拿掉條件、回到上一步、「某款＋事實關鍵字」（史低、要玩多久…）、沒點名遊戲的短追問</td><td><code>nlu.rules</code>、<code>nlu.taste_rule</code>、<code>agent._resort</code>、<code>agent._control</code></td></tr>
+<tr><td><span class="tag t-data">計畫快取</span></td><td>沒有前文的第一輪，句子和快取裡的樣板夠像（相似度 ≥ 0.8）</td><td><code>pcache.py</code></td></tr>
+<tr><td><span class="tag t-llm">LLM</span></td><td>其他情況。同時送 SubQ 與 Gemini，取最先回來而且格式合格的那份；都失敗就改用強模型，再失敗用本機備援計畫</td><td><code>nlu.llm_plan</code>、<code>llm.race</code></td></tr>
+</table></div>
+<p>不論來源，產生後都會經過<b>本機修正</b>：<code>quick_filters</code> 補上模型漏掉的條件，人數、配備、時數區間這些本機解析比較準的值直接覆蓋模型的值（<code>FORCE_KEYS</code>）。</p>
+
+<h3>點 intent 看範例計畫</h3>
+<div class="seg" id="intentBtns" role="group" aria-label="選擇 intent"></div>
+<div class="stepcard">
+  <div><p id="intentDesc"></p><div class="kv" id="intentPath"></div></div>
+  <pre id="intentJson" style="min-width:0"></pre>
+</div>
+
+<h3>欄位一覽</h3>
+<div class="tblwrap"><table>
+<tr><th>欄位</th><th>型別</th><th>意思</th></tr>
+<tr><td><code>intent</code></td><td>字串</td><td>13 種之一，見上面的按鈕</td></tr>
+<tr><td><code>games</code> / <code>anchor</code></td><td>名稱清單</td><td>句中提到的遊戲；<code>anchor</code> 是 similar 的參考遊戲。名稱由 <code>link.Linker</code> 對到 appid</td></tr>
+<tr><td><code>refine</code></td><td>布林</td><td>true＝在上一輪條件上追加（<code>agent.merge</code> 合併），false＝新問題</td></tr>
+<tr><td><code>filters</code></td><td>物件</td><td>硬性條件，見第 5 節</td></tr>
+<tr><td><code>tags_all</code> / <code>tags_any</code> / <code>tags_none</code></td><td>Steam 標籤（英文）</td><td>全部要有／有一個就好／要排除（只看該款前 12 名的標籤）</td></tr>
+<tr><td><code>exclude</code></td><td>名稱清單</td><td>要排除的遊戲</td></tr>
+<tr><td><code>sort</code></td><td>字串</td><td>relevance、best、reviews、pct、price、discount、newest、hltb、players、low_gap。<b>模型推斷的排序不一定採用</b>，見第 6 節</td></tr>
+<tr><td><code>k</code></td><td>數字</td><td>要幾款；句子沒講「幾款」時會被拿掉，避免把「4 人」當成 4 款</td></tr>
+<tr><td><code>fields</code></td><td>清單</td><td>facts／compare 要看的資料：price、low、sales、timing、hw、hltb、deck、langs、coop、modes、sysreq、reviews、aspects、players、news、release、dev、desc、tags、platform、dlc</td></tr>
+<tr><td><code>ref</code></td><td>all 或 [2]</td><td>list_q 指向上一份清單的哪幾款</td></tr>
+<tr><td><code>lib</code></td><td>字串</td><td>library 的子類：backlog（買了沒玩）、stats、recommend、check、taste（口味分析）</td></tr>
+<tr><td><code>taste</code></td><td>中文短句</td><td>玩家描述的玩法，只供說明</td></tr>
+<tr><td><code>_rule</code>、<code>_focus</code> 等底線開頭</td><td>內部旗標</td><td>程式自己加的：<code>_rule</code> 規則產生、<code>_focus</code> 問剛剛談的那款、<code>_drop_owned</code> 排除已擁有、<code>_only_wish</code> 只看願望清單、<code>_taste_sort</code> 依契合分排、<code>_sort_asked</code> 玩家明講排序。合併計畫時不會帶到下一輪</td></tr>
+</table></div>
+
+<!-- 5 -->
+<h2 id="filters">5. 篩選條件（filters）</h2>
+<p>全部在 <code>tools.passes(g, f)</code> 一個函式裡檢查，任何一條不符就淘汰。另外有三道固定關卡：不是遊戲（軟體、DLC）、未上市、隱藏的一律不列；標籤相關度太低（只命中一個很普通的同義標籤）的不算；沒指定好評率時，先排除好評率低於 70% 或評論不到 10 則的遊戲（不夠才放寬）。</p>
+<div class="filters" id="filterGrid"></div>
+<details>
+<summary>生活化說法怎麼變成條件（本機規則，比模型準所以直接覆蓋）</summary>
+<div class="tblwrap"><table>
+<tr><th>玩家說</th><th>變成</th></tr>
+<tr><td>跟 3 個朋友一起玩</td><td><code>players_min: 4</code>（說「朋友」會加上自己）</td></tr>
+<tr><td>跟女友、雙人、情侶</td><td><code>players_min: 2, coop: true</code></td></tr>
+<tr><td>週末可以破完</td><td><code>hltb_min: 3, hltb_max: 12</code>，而且不改成由短排到長</td></tr>
+<tr><td>十小時以內破完</td><td><code>hltb_max: 10</code>（支援中文數字）</td></tr>
+<tr><td>下班只有一小時、通勤玩</td><td>講的是單次時間：<b>拿掉</b>通關時數條件</td></tr>
+<tr><td>文書筆電、Iris Xe、內顯</td><td><code>gpu_max</code>＝該顯示晶片的分數，對照最低配備</td></tr>
+<tr><td>冷門、小眾、挖寶</td><td><code>reviews_max: 3000</code></td></tr>
+<tr><td>不要上百小時的</td><td><code>hltb_max: 60</code></td></tr>
+<tr><td>不要像素風、不要恐怖</td><td><code>tags_none</code> 加上對應標籤（<code>nlu.NEG_STYLE</code>）</td></tr>
+<tr><td>新手、入門、沒玩過這類</td><td><code>easier: true</code>，排除高難度標籤，難度高的往後排</td></tr>
+</table></div>
+</details>
+
+<!-- 6 -->
+<h2 id="sort">6. 排序策略：條件只決定誰入選，契合分決定順序</h2>
+<p>玩家輸入的是<b>硬性條件</b>（打折、中文、300 元以下），但真正想要的是「我會感興趣的」。這個軟性條件玩家不會講，所以系統在篩完之後自動用<b>契合分</b>排序。同一句話，篩出來的是同一份清單，不同帳號看到的順序不同。</p>
+<div class="decide panel">
+  <div>
+    <div class="q"><label><input type="checkbox" id="dSim"> 問的是「和《X》相似的遊戲」</label></div>
+    <div class="q"><label><input type="checkbox" id="dAsk"> 玩家明講排序（最便宜、最新、神作、依價格排…）</label></div>
+    <div class="q"><label><input type="checkbox" id="dLogin" checked> 已登入，遊戲庫至少 3 款玩過 2 小時以上</label></div>
+    <div class="q"><label><input type="checkbox" id="dTags"> 條件裡有類型標籤（roguelike、劇情…）</label></div>
+    <p class="note">程式：<code>agent._sort_policy</code> 決定走哪條路，<code>agent._taste_rank</code> 算契合分。</p>
+  </div>
+  <div>
+    <div class="kv">結果</div>
+    <div class="verdict" id="dOut"></div>
+    <p id="dWhy" class="note"></p>
+    <div id="dBars"></div>
+  </div>
+</div>
+<h3>契合分怎麼來</h3>
+<p>契合分＝依玩家玩過的遊戲，估計他會「深玩」某款的機率（<code>fuse.fused_scores</code>，研究紀錄 39A）。由兩個分數融合：</p>
+<ul>
+  <li><b>p1：EASE 品味模型</b>。用數萬名玩家的遊玩紀錄學出「玩 A 的人也玩 B」，只涵蓋約 1 萬款熱門遊戲，先校準成機率。</li>
+  <li><b>p2：內容相似度模型</b>。任何遊戲都算得出來，特徵有標籤、說明文字向量、玩法向量、共玩圖、熱門度。</li>
+  <li>表內遊戲用 logistic 融合兩者；表外遊戲只用 p2 再打折。</li>
+</ul>
+<p>排序時把這批候選的契合分換成<b>名次百分位</b>（0 到 1），由高到低排。百分位落在後 30% 的遊戲，候選夠多時直接不列，避免推玩家沒興趣甚至反感的遊戲。清單之後說「改依價格排」「照我的口味排」，會用同一組條件重排（<code>agent._resort</code>）。</p>
+<div class="tblwrap"><table>
+<tr><th>實測：「推薦我現在有在打折，有中文、不超過300元的遊戲」</th><th>符合條件</th><th>排在最前面的三款</th></tr>
+<tr><td>類魂玩家</td><td>696 款</td><td>CODE VEIN、Blasphemous 2、Steelrising</td></tr>
+<tr><td>視覺小說玩家</td><td>698 款</td><td>Chants of Sennaar、愛上火車 -Last Run!!-、靈視異聞 FILE23</td></tr>
+<tr><td>模擬策略玩家</td><td>692 款</td><td>Civilization VI、ENDLESS Space 2、諾蘭德</td></tr>
+<tr><td>沒登入</td><td>703 款</td><td>Garry's Mod、Bloons TD 6、Stray（依口碑）</td></tr>
+</table></div>
+<p class="note">款數略有差異，是因為已擁有的遊戲會先排除。</p>
+
+<!-- 7 -->
+<h2 id="similar">7. 相似推薦（similar）</h2>
+<p>「和《X》相似」只看和 X 有多像，<b>不參考玩家口味</b>，所以不同帳號看到一樣的結果。每款候選對參考遊戲算六種相似度再加權（<code>tools.similar</code>）：</p>
+<div class="panel" id="simBars"></div>
+<ul>
+  <li>評論少的遊戲標籤是少數人投的，相似度會打折（評論數 ÷（評論數＋150））。</li>
+  <li>多個參考遊戲時，各自正規化後取「平均＋0.5 × 最不像的那一款」，鼓勵同時像所有參考的遊戲。</li>
+  <li>篩選條件照樣套用；最後再乘上品質分數。</li>
+</ul>
+
+<!-- 8 -->
+<h2 id="supp">8. 解讀與查核（雙軌的第二軌）</h2>
+<p>卡片送完後，<code>agent.supplement</code> 請模型寫一段解讀和 3 個追問按鈕。模型拿到的資料：</p>
+<ul>
+  <li>前 5 款的評論重點（評論面向的正負數、原文片段）和卡片上的理由</li>
+  <li>玩家這句問到的面向（例如問「優化如何」就補效能面向的數字與一則原文）</li>
+  <li>套用的條件、玩家自述（手殘、怕恐怖…）、遊戲庫摘要、畫面上已顯示的文字</li>
+</ul>
+<p>模型回來的文字要過 <code>_repair</code> <b>逐句查核</b>，不合格的句子刪掉，其餘保留：</p>
+<div class="tblwrap"><table>
+<tr><th>會被刪掉的句子</th><th>原因</th></tr>
+<tr><td>出現資料裡沒有的數字</td><td>防止模型編造價格、時數、好評率</td></tr>
+<tr><td>提到卡片和遊戲庫以外的遊戲</td><td>防止推薦沒經過篩選的遊戲</td></tr>
+<tr><td>空話（「值得一試」「相信你會喜歡」這類）</td><td>不冗餘</td></tr>
+<tr><td>前一句被刪、這句以「後者、不過、但」開頭</td><td>避免開頭懸空看不懂</td></tr>
+</table></div>
+<p>查核後少於 40 字算失敗；兩家模型都失敗或逾時（32 秒），改用<b>保底解讀</b>：每款一句評論重點，由資料直接組成，不會留白。追問按鈕沒產生時，改用資料組出的按鈕。</p>
+<div class="callout">建議題（advice、compare，例如「值得買嗎」「哪款適合新手」）走同一條第二軌，只是改呼叫 <code>write_advice</code> 寫建議。系統不替玩家決定買不買，只陳述價格紀錄、評論與適合度。</div>
+
+<!-- 9 -->
+<h2 id="events">9. 串流事件格式（8010 → 前端）</h2>
+<p>前端用 SSE 串流接收，事件依序送出。<code>gp/runtime/gpa_bridge.py</code> 負責把助理的結果轉成這些事件。</p>
+<div class="seg" id="evBtns" role="group" aria-label="選擇事件"></div>
+<div class="stepcard">
+  <div><p id="evDesc"></p></div>
+  <pre id="evJson" style="min-width:0"></pre>
+</div>
+<p class="note">助理拋出例外、而且還沒送出任何文字或卡片時，會退回舊流程 <code>pipeline.run_turn</code>，錯誤記在 <code>data/logs/api-日期.err.log</code>。</p>
+
+<!-- 10 -->
+<h2 id="data">10. 資料與快取</h2>
+<div class="tblwrap"><table>
+<tr><th>名稱</th><th>位置</th><th>內容</th><th>更新方式</th></tr>
+<tr><td>主資料庫</td><td><code>data/demo.db</code></td><td>遊戲、價格、史低、評論面向、標籤、語言、配備、HLTB 時數、帳號遊戲庫與願望清單</td><td>排程更新價格；助理每 30 分鐘重讀價格</td></tr>
+<tr><td>知識庫快取</td><td><code>data/cache/gpa_kb.pkl</code></td><td>把 demo.db 整理成記憶體裡的 <code>Game</code> 物件、標籤 idf、別名、共玩圖、向量</td><td>改了 <code>kb.py</code> 要把 <code>VER</code> 加 1 並重建：在 assistant 目錄執行 <code>python -m gpa.kb</code>（約 2 分鐘）</td></tr>
+<tr><td>契合分模型</td><td><code>data/cache/taste_fuse.npz</code></td><td>EASE 與內容模型的融合參數，只有遊戲層統計</td><td>research/gpr 匯出</td></tr>
+<tr><td>計畫快取</td><td><code>data/cache/plan_cache.json</code></td><td>第一輪問句樣板 → 計畫，最多 5000 筆</td><td>LLM 計畫成功時自動寫入</td></tr>
+<tr><td>時數服務</td><td><code>127.0.0.1:8021</code></td><td>預估玩家會玩幾小時（待玩清單、投入程度）</td><td>8010 啟動時一起拉起</td></tr>
+<tr><td>模型金鑰</td><td><code>GamePloit/.env</code></td><td>SubQ、Gemini 端點與金鑰</td><td>不寫進程式、不進版控</td></tr>
+</table></div>
+<p>對話狀態（<code>State</code>）存在 8010 的記憶體，一個對話串一份，一小時沒用就清掉。裡面記著上一輪的計畫與清單、正在談的遊戲、玩家自述、口味編輯、這一輪的原句等，多輪追問都靠它。</p>
+
+<!-- 11 -->
+<h2 id="glossary">11. 名詞對照</h2>
+<div class="tblwrap"><table>
+<tr><th>名詞</th><th>意思</th></tr>
+<tr><td>深玩</td><td>玩到同款玩家時數分布的前段，代表真的玩進去了；契合分預測的就是這件事</td></tr>
+<tr><td>契合分</td><td>估計玩家會深玩某款的機率，只拿來排序和比較，數字本身很小</td></tr>
+<tr><td>共玩圖</td><td>「深玩 A 的玩家也常深玩 B」的統計，來自數萬名玩家的遊玩紀錄</td></tr>
+<tr><td>評論面向</td><td>錯誤、內容量、難度、重複刷、付費設計、連線、效能、劇情、翻譯九項，各記提及數與正負數</td></tr>
+<tr><td>口碑（best）</td><td>貝氏平滑過的好評率加上評論數，避免評論很少的 100% 小品排第一</td></tr>
+<tr><td>保底解讀</td><td>模型失敗時由資料組成的解讀</td></tr>
+<tr><td>refine</td><td>在上一輪條件上追加，不是重新找</td></tr>
+<tr><td>focus</td><td>正在談的那幾款遊戲，用來理解「它」「這款」</td></tr>
+</table></div>
+</main>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const J = (o) => JSON.stringify(o, null, 2);
+const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+
+/* ---------- 2. 架構圖 ---------- */
+const ARCH = [
+  {name:"前端", boxes:[
+    {id:"web", t:"聊天介面", f:"web/src/components/chat", d:"React。接收串流事件，畫文字段落、遊戲卡片（理由、契合度、投入程度）、附註與追問按鈕。卡片可以展開看詳細資料。"}]},
+  {name:"API 層（8010）", boxes:[
+    {id:"api", t:"FastAPI 服務", f:"gp/api/main.py", d:"對外的 HTTP 服務，埠 8010。聊天請求以 SSE 串流回應；另有遊戲庫頁、Steam 登入、測試回饋等端點。改後端要重啟這個程序。"},
+    {id:"bridge", t:"橋接層", f:"gp/runtime/gpa_bridge.py", d:"把助理接到 8010：載入帳號的遊戲庫與願望清單、為每個對話串保留一份 State、把結果拆成 text／card／followups 事件依序送出，再等解讀補上。助理出錯且還沒送出內容時，退回舊流程。"}]},
+  {name:"理解層", boxes:[
+    {id:"link", t:"遊戲名稱辨識", f:"assistant/gpa/link.py", d:"從句子裡找出遊戲名稱，包含中英文名、俗稱（老頭環、只狼、魂3），對到 appid。太常見的英文字（Control、Inside）會更謹慎。"},
+    {id:"rules", t:"本機規則", f:"assistant/gpa/nlu.py、agent.py", d:"正規表示式判斷：事實題（史低、要玩多久）、追問、口味編輯、改排序、拿掉條件、回到上一步、生活化條件（跟朋友、週末破完、內顯）。命中就不呼叫模型。"},
+    {id:"pcache", t:"計畫快取", f:"assistant/gpa/pcache.py", d:"第一輪的問句把遊戲名換成Ｇ、數字換成Ｎ，用字元 n-gram 相似度找舊樣板；相似度 ≥ 0.8 就重用舊計畫。實測命中時 81% 和模型一致。"},
+    {id:"planner", t:"LLM 計畫器", f:"assistant/gpa/nlu.py llm_plan", d:"系統提示詞列出所有欄位與 Steam 標籤，附 4 個範例，要求只輸出 JSON。llm.race 同時送 SubQ 與 Gemini，取最先回來且 intent 合法的那份。", llm:true}]},
+  {name:"執行層", boxes:[
+    {id:"tools", t:"篩選與排序", f:"assistant/gpa/tools.py", d:"search：passes 篩條件、tag_score 算標籤相關度、品質門檻、排序。similar：六種相似度加權。也負責口碑分數、難度估計、通關時數。"},
+    {id:"fuse", t:"契合分", f:"assistant/gpa/fuse.py、taste.py", d:"依玩家遊戲庫算每款被深玩的機率：EASE 品味模型與內容模型融合。用在搜尋排序、遊戲庫推薦、待玩清單。"},
+    {id:"more", t:"遊戲庫功能", f:"assistant/gpa/more.py", d:"待玩清單（買了沒玩，依口味與預估時數排序）、依遊戲庫推薦、統計、口味分析與編輯（不要再推某類、多推某類）。"},
+    {id:"facts", t:"事實查詢", f:"agent.py do_facts / fact_block", d:"單款或多款的資料：價格、史低、折扣紀錄、時數、語言、Deck、配備、評論面向、近 30 天評價、DLC、新聞。"}]},
+  {name:"組裝層", boxes:[
+    {id:"enrich", t:"卡片理由", f:"assistant/gpa/enrich.py", d:"每張卡片的理由由資料組成，不用範本：像你玩過的哪款（幾小時）、和參考遊戲都有哪些標籤、怎麼符合剛加的條件、好評最常提到什麼。"},
+    {id:"respond", t:"文字格式", f:"assistant/gpa/respond.py", d:"清單每行的格式、標籤中文名、條件晶片文字、排序名稱。"}]},
+  {name:"解讀層", boxes:[
+    {id:"supp", t:"解讀／建議", f:"agent.py supplement", d:"第二軌：卡片送完後請模型寫解讀與追問，或寫購買建議。回來的文字逐句查核數字與遊戲名稱，失敗改用保底解讀。", llm:true}]},
+  {name:"資料層", boxes:[
+    {id:"db", t:"demo.db", f:"data/demo.db（唯讀）", d:"所有遊戲資料與帳號資料。助理以唯讀模式開啟。"},
+    {id:"kb", t:"知識庫快取", f:"data/cache/gpa_kb.pkl", d:"啟動時載入記憶體的整理版資料，改 kb.py 要升版本並重建。"},
+    {id:"surv", t:"時數服務", f:"127.0.0.1:8021", d:"預估玩家會玩幾小時，給待玩清單與投入程度用。"}]},
+];
+function drawArch(){
+  const g = $("#arch-grid");
+  g.innerHTML = ARCH.map((L, i) => `
+    ${i ? '<div class="arrow" aria-hidden="true">↓</div>' : ''}
+    <div class="layer"><div class="lname">${L.name}</div><div class="boxes">
+      ${L.boxes.map(b => `<button type="button" class="box${b.llm?' llm':''}" data-id="${b.id}" aria-pressed="false">${b.t}<small>${esc(b.f)}</small></button>`).join("")}
+    </div></div>`).join("");
+  g.addEventListener("click", (e) => {
+    const btn = e.target.closest(".box"); if(!btn) return;
+    g.querySelectorAll(".box").forEach(x => x.setAttribute("aria-pressed", x === btn));
+    const b = ARCH.flatMap(L => L.boxes).find(x => x.id === btn.dataset.id);
+    $("#archInfo").innerHTML = `<b>${b.t}</b>　<code>${esc(b.f)}</code>${b.llm?' <span class="tag t-llm">LLM</span>':''}<p>${b.d}</p>`;
+  });
+}
+
+/* ---------- 3. 流程模擬器 ---------- */
+const STAGES = [
+  {id:"in", t:"前端送出", kind:"data"},
+  {id:"state", t:"載入狀態", kind:"data"},
+  {id:"link", t:"名稱辨識", kind:"rule"},
+  {id:"rule", t:"規則判斷", kind:"rule"},
+  {id:"plan", t:"產生計畫", kind:"llm"},
+  {id:"fix", t:"本機修正", kind:"rule"},
+  {id:"exec", t:"篩選查詢", kind:"data"},
+  {id:"rank", t:"排序", kind:"data"},
+  {id:"enrich", t:"卡片理由", kind:"data"},
+  {id:"emit", t:"送出資料", kind:"data"},
+  {id:"supp", t:"寫解讀", kind:"llm"},
+  {id:"check", t:"逐句查核", kind:"rule"},
+];
+const ACCTS = {
+  souls:{n:"類魂玩家", total:696, top:[["CODE VEIN","像你玩過的《DARK SOULS III》（307.9 小時）；玩家最常給的標籤是類魂、動漫風格。"],["Blasphemous 2","像你玩過的《The Last Faith》（26.1 小時）；好評最常提到內容量（34 則）。"],["Steelrising","像你玩過的《記憶邊境（Thymesia）》（10 小時）；好評最常提到劇情（26 則）。"]]},
+  vn:{n:"視覺小說玩家", total:698, top:[["Chants of Sennaar","像你玩過的《疑案追聲》（7 小時）；好評最常提到劇情（46 則）。"],["愛上火車 -Last Run!!-","像你玩過的《ATRI -My Dear Moments-》（8.2 小時）；好評最常提到內容量（37 則）。"],["靈視異聞 FILE23 本所七大不可思議","像你玩過的《Danganronpa: Trigger Happy Havoc》（44.1 小時）；好評最常提到劇情（66 則）。"]]},
+  sim:{n:"模擬策略玩家", total:692, top:[["Sid Meier's Civilization VI","像你玩過的《人類（HUMANKIND）》（21.2 小時）；好評最常提到內容量（31 則）。"],["ENDLESS Space 2","像你玩過的《人類（HUMANKIND）》（21.2 小時）；好評最常提到內容量（31 則）。"],["諾蘭德 Norland","像你玩過的《莊園領主 Manor Lords》（80.5 小時）；好評最常提到劇情（8 則）。"]]},
+  anon:{n:"沒登入", total:703, top:[["Garry's Mod","好評最常提到內容量（51 則）。"],["Bloons TD 6","好評最常提到內容量（46 則）。"],["Stray","好評最常提到劇情（65 則）。"]]},
+};
+const SCEN = {
+  sale:{label:"打折＋中文＋300 元以下", q:"推薦我現在有在打折，有中文、不超過300元的遊戲", acct:true, skip:[],
+    steps:{
+      in:{d:"前端把這句話 POST 到 8010 的聊天端點，連線保持開著接收串流事件。", f:"web → gp/api", io:{thread_id:"t_…", message:"推薦我現在有在打折，有中文、不超過300元的遊戲"}},
+      state:{d:"橋接層依帳號讀出遊戲庫（appid → 時數）與願望清單，取出這個對話串的 State。沒登入時遊戲庫是空的。", f:"gp/runtime/gpa_bridge.py _state", io:(a)=>({owned: a==="anon" ? {} : {"<appid>":{"hours":307.9},"…":"…"}, wish:a==="anon"?[]:["…"], last_plan:null})},
+      link:{d:"句子裡沒有遊戲名稱，hits 是空的。", f:"link.Linker.scan", io:{hits:[]}},
+      rule:{d:"沒有遊戲名稱、不是改排序或口味編輯，規則都不命中，交給計畫器。", f:"nlu.rules / agent._resort / agent._control", io:{rule_plan:null}},
+      plan:{d:"這是第一輪，先查計畫快取；沒命中就同時問 SubQ 與 Gemini。模型自己推斷了 sort: discount，下一步會被排序策略改掉。", f:"pcache.get → nlu.llm_plan", io:{intent:"search", filters:{on_sale:true, zh:true, price_max:300}, sort:"discount", tags_all:[], tags_any:[], tags_none:[]}},
+      fix:{d:"quick_filters 再掃一次原句：「打折」→ on_sale、「中文」→ zh、「300 元」→ price_max，和模型一致。沒有人數、時數這類要覆蓋的值。", f:"nlu.quick_filters", io:{on_sale:true, zh:true, price_max:300}},
+      exec:{d:"逐款跑 passes：要正在打折、有繁中介面、現價 ≤ 300。再過品質門檻（好評率 ≥ 70%）。已擁有的遊戲先排除。", f:"tools.search / tools.passes", io:(a)=>({total:ACCTS[a].total, note:"已排除好評率低於 70% 的遊戲"+(a==="anon"?"":"；已排除遊戲庫裡已有的遊戲")})},
+      rank:{d:"玩家沒有明講排序，模型推的 discount 不採用。登入時依契合分排序，後 30% 不列；沒登入時依口碑排序。", f:"agent._sort_policy → agent._taste_rank", io:(a)=>a==="anon"?{sort:"best", head:"符合條件的共 703 款，依口碑列出前 30 款"}:{sort:"relevance", _taste_sort:true, head:`符合條件的共 ${ACCTS[a].total} 款，依你的口味列出最對味的 30 款`, top3:ACCTS[a].top.map(x=>x[0])}},
+      enrich:{d:"每張卡片的理由由資料組成：登入時先講最像你玩過的哪款（附時數），再接好評最常提到的面向。", f:"enrich.attach", io:(a)=>Object.fromEntries(ACCTS[a].top.map(x=>[x[0],x[1]]))},
+      emit:{d:"先送清單標題與附註，再逐張送卡片。卡片依契合度排序。這時畫面已經完整可用。", f:"gpa_bridge.run_turn_gpa", io:{events:["status 正在查資料…","text 標題","card × 30","text（note）排序說明","status 正在寫解讀…"]}},
+      supp:{d:"把前 5 款的評論重點、卡片理由、套用的條件、遊戲庫摘要交給模型，請它寫一段解讀與 3 個追問。", f:"agent.supplement / llm.race", io:{note:"（模型寫的解讀）", chips:["只看 Deck 認證的","不要像素風的","…"]}},
+      check:{d:"逐句檢查數字是否出現在資料裡、有沒有提到卡片外的遊戲。通過的句子以「解讀：」送出，最後送 done。", f:"agent._repair", io:{event:"text", text:"解讀：……", then:"followups → done"}},
+    }},
+  similar:{label:"和 Hades 相似", q:"推薦和Hades相似的遊戲", acct:false, skip:["fix"],
+    steps:{
+      in:{d:"前端送出。", f:"web → gp/api", io:{message:"推薦和Hades相似的遊戲"}},
+      state:{d:"載入 State。相似推薦不看遊戲庫口味，但已擁有的遊戲仍會排除。", f:"gpa_bridge._state", io:{owned:"（有登入就載入）"}},
+      link:{d:"辨識出 Hades。", f:"link.Linker.scan", io:{hits:[{alias:"hades", appid:1145360}]}},
+      rule:{d:"有「相似」語氣，nlu.rules 不處理（規則只處理事實題），交給計畫器。", f:"nlu.rules", io:{rule_plan:null}},
+      plan:{d:"計畫器判斷為 similar，並補上同類型標籤當輔助。", f:"nlu.llm_plan", io:{intent:"similar", anchor:["Hades"], games:["Hades"], tags_any:["Roguelite","Action Roguelike","Roguelike","Hack and Slash","Isometric"], filters:{}}},
+      fix:{d:"句子沒有額外條件，這一步沒有改動。", f:"—", io:{}},
+      exec:{d:"對全庫每款算和 Hades 的六種相似度，套用篩選條件與品質門檻（好評率 ≥ 70%、評論 ≥ 10 則）。", f:"tools.similar", io:{weights:{coplay:0.35, lift:0.10, tags:0.30, desc_vec:0.15, play_vec:0.15, taste_model:0.15}}},
+      rank:{d:"純依相似度排序，不參考玩家口味。不同帳號結果一樣。", f:"tools.similar", io:{top3:["Hades II","Dead Cells","星界戰士（Astral Ascent）"]}},
+      enrich:{d:"理由講和參考遊戲共有的標籤、是否同一群玩家深玩，再接好評重點。", f:"enrich.attach kind=similar", io:{"Hades II":"和《Hades》都有「動作 Roguelike」、「Roguelite」；深玩《Hades》的玩家也常深玩這款；好評最常提到內容量（54 則）。"}},
+      emit:{d:"送出清單與卡片。", f:"gpa_bridge", io:{events:["text","card × 30","status 正在寫解讀…"]}},
+      supp:{d:"寫解讀與追問。", f:"agent.supplement", io:{note:"（模型寫的解讀）"}},
+      check:{d:"逐句查核後送出。", f:"agent._repair", io:{event:"text"}},
+    }},
+  facts:{label:"單款事實題（不用模型）", q:"老頭環在台灣的史低是多少？", acct:false, skip:["plan","fix","rank","enrich"],
+    steps:{
+      in:{d:"前端送出。", f:"web → gp/api", io:{message:"老頭環在台灣的史低是多少？"}},
+      state:{d:"載入 State。", f:"gpa_bridge._state", io:{}},
+      link:{d:"俗稱「老頭環」透過別名表對到艾爾登法環。", f:"link.Linker.scan（資料庫別名表）", io:{hits:[{alias:"老頭環", appid:1245620}]}},
+      rule:{d:"一款已辨識的遊戲＋事實關鍵字「史低」，而且沒有搜尋或建議語氣：規則直接產生計畫，不呼叫模型，幾毫秒完成。", f:"nlu.rules（FACT_WORDS）", io:{intent:"facts", games:["老頭環"], fields:["low","price"], _rule:true}},
+      plan:{d:"規則已命中，跳過計畫快取與模型。", f:"—", io:{}},
+      fix:{d:"facts 不需要篩選條件，跳過。", f:"—", io:{}},
+      exec:{d:"組出這款的價格區塊：現價、原價、Steam 台灣區史低與最近一次打到史低的時間。", f:"agent.do_facts / fact_block", io:{fields:["low","price"], cards:1}},
+      rank:{d:"只有一款，不需要排序。", f:"—", io:{}},
+      enrich:{d:"事實題的卡片不需要推薦理由。", f:"—", io:{}},
+      emit:{d:"送出價格資料與卡片。", f:"gpa_bridge", io:{events:["text 價格區塊","card × 1"]}},
+      supp:{d:"有資料就寫一段解讀，例如根據價格紀錄講打折規律。問價格時要求模型講價格，不改講玩法。", f:"agent.supplement", io:{note:"（模型寫的解讀）"}},
+      check:{d:"價格數字必須和資料一致，否則刪句。", f:"agent._repair", io:{event:"text"}},
+    }},
+  resort:{label:"清單後說「改依價格排」", q:"改依價格排", acct:false, skip:["plan","fix","supp","check"],
+    steps:{
+      in:{d:"上一輪是「打折＋中文＋300 元以下」的清單，玩家接著說「改依價格排」。", f:"web → gp/api", io:{message:"改依價格排"}},
+      state:{d:"State 裡有上一輪的計畫與清單，這是多輪對話的關鍵。", f:"State.last_plan", io:{last_intent:"search", last_plan:{intent:"search", filters:{on_sale:true, zh:true, price_max:300}}}},
+      link:{d:"沒有遊戲名稱。", f:"link.Linker.scan", io:{hits:[]}},
+      rule:{d:"整句符合「改依 X 排」的格式，而且上一輪是搜尋：用同一組條件重排，sort 換成 price，並記下這是玩家明講的排序（之後追加條件會沿用）。", f:"agent._resort", io:{intent:"search", filters:{on_sale:true, zh:true, price_max:300}, sort:"price", _sort_asked:true, refine:true, _rule:true}},
+      plan:{d:"規則已命中，跳過模型。", f:"—", io:{}},
+      fix:{d:"跳過。", f:"—", io:{}},
+      exec:{d:"同樣的篩選條件重跑，款數不變。", f:"tools.search", io:{total:"與上一輪相同"}},
+      rank:{d:"玩家明講排序，照價格由低到高，不套用契合分。", f:"agent._sort_policy", io:{head:"同樣的條件，改依價格由低到高排序："}},
+      enrich:{d:"理由改講怎麼符合條件，不講口味。", f:"enrich.attach", io:{}},
+      emit:{d:"送出新清單。", f:"gpa_bridge", io:{events:["text","card × 30"]}},
+      supp:{d:"規則產生的重排不一定需要再寫解讀（視 will_supplement 判斷）。", f:"—", io:{}},
+      check:{d:"—", f:"—", io:{}},
+    }},
+};
+let curScen = "sale", curAcct = "souls", curStep = 0;
+function drawScenBtns(){
+  $("#scenBtns").innerHTML = Object.entries(SCEN).map(([k,s]) => `<button type="button" data-k="${k}" aria-pressed="${k===curScen}">${s.label}</button>`).join("");
+  $("#acctBtns").innerHTML = Object.entries(ACCTS).map(([k,a]) => `<button type="button" data-k="${k}" aria-pressed="${k===curAcct}">${a.n}</button>`).join("");
+}
+function drawPipe(){
+  const s = SCEN[curScen];
+  $("#queryText").textContent = "「" + s.q + "」";
+  $("#acctWrap").hidden = !s.acct;
+  $("#pipe").innerHTML = STAGES.map((st, i) => {
+    const sk = s.skip.includes(st.id);
+    return `<button type="button" role="listitem" class="node ${st.kind}${sk?' skip':''}" data-i="${i}" ${i===curStep?'aria-current="step"':''}><div class="n">${String(i+1).padStart(2,"0")} · ${sk?'跳過':({rule:'規則',llm:'LLM',data:'資料'})[st.kind]}</div>${st.t}</button>`;
+  }).join("");
+  const st = STAGES[curStep], d = s.steps[st.id], sk = s.skip.includes(st.id);
+  $("#stTitle").textContent = `${curStep+1}. ${st.t}` + (sk ? "（這個情境跳過）" : "");
+  $("#stMeta").innerHTML = `程式：<code>${esc(d.f)}</code>`;
+  $("#stDesc").textContent = d.d;
+  const io = typeof d.io === "function" ? d.io(curAcct) : d.io;
+  $("#stIO").textContent = J(io);
+  $("#stepPos").textContent = `第 ${curStep+1} / ${STAGES.length} 步`;
+  let extra = "";
+  if (curScen === "sale" && (st.id === "rank" || st.id === "enrich")) {
+    const a = ACCTS[curAcct];
+    extra = `<div class="kv">${a.n}看到的前三款</div><div class="results">` + a.top.map(x => `<div class="res"><b>${esc(x[0])}</b><span>${esc(x[1])}</span></div>`).join("") + "</div>";
+  }
+  $("#stExtra").innerHTML = extra;
+  const pipe = $("#pipe"), cur = pipe.querySelector('[aria-current]');
+  if (cur) pipe.scrollLeft = cur.offsetLeft - pipe.offsetLeft - pipe.clientWidth / 2 + cur.offsetWidth / 2;
+  $("#prev").disabled = curStep === 0; $("#next").disabled = curStep === STAGES.length - 1;
+}
+function bindSim(){
+  $("#scenBtns").addEventListener("click", e => { const b = e.target.closest("button"); if(!b) return; curScen = b.dataset.k; curStep = 0; drawScenBtns(); drawPipe(); });
+  $("#acctBtns").addEventListener("click", e => { const b = e.target.closest("button"); if(!b) return; curAcct = b.dataset.k; drawScenBtns(); drawPipe(); });
+  $("#pipe").addEventListener("click", e => { const b = e.target.closest(".node"); if(!b) return; curStep = +b.dataset.i; drawPipe(); });
+  $("#prev").onclick = () => { if(curStep>0){curStep--; drawPipe();} };
+  $("#next").onclick = () => { if(curStep<STAGES.length-1){curStep++; drawPipe();} };
+}
+
+/* ---------- 4. intent ---------- */
+const INTENTS = {
+  search:{d:"依條件找遊戲。最常見的 intent。", p:"do_search：篩選 → 排序策略 → 卡片理由", j:{intent:"search", filters:{zh:true, price_max:500, players_min:2, online_coop:true}, tags_any:["Roguelite"], tags_none:["Pixel Graphics"]}},
+  similar:{d:"像某款的遊戲。anchor 是參考遊戲，可以多個。", p:"do_similar → tools.similar", j:{intent:"similar", anchor:["隻狼"], games:["隻狼"], filters:{price_max:500, zh:true}, tags_any:["Souls-like","Difficult"], k:8, taste:"彈反為核心的近戰動作"}},
+  facts:{d:"問某幾款的資料。", p:"do_facts → fact_block", j:{intent:"facts", games:["老頭環"], fields:["low","price"]}},
+  compare:{d:"比較兩款以上。只點名一款又有比較語氣時，另一款取剛剛談的那款。", p:"do_facts（寫比較建議）", j:{intent:"compare", games:["Path of Exile 2","Diablo IV"], fields:["price","hltb","reviews","aspects"]}},
+  advice:{d:"需要文字建議：該先玩哪款、適不適合我、值不值得。資料卡先出，建議由第二軌寫。", p:"do_facts → supplement(write_advice)", j:{intent:"advice", games:["Hollow Knight"], fields:["price","low","hltb","reviews","aspects","tags","desc"]}},
+  list_q:{d:"問上一份清單裡的事：哪款最便宜、第 2 款怎樣、這幾款哪款適合新手。", p:"do_list_q 或 _list_pick", j:{intent:"list_q", ref:"all", sort:"hltb", k:1, fields:["hltb"]}},
+  library:{d:"問自己的遊戲庫，需要登入。lib 決定子功能。", p:"more.do_library", j:{intent:"library", lib:"backlog", filters:{single:true, pct_min:85}}},
+  count:{d:"問總共有幾款。數字之外也列出前幾款。", p:"do_search(count=True)", j:{intent:"count", filters:{zh:true, deck:"verified"}}},
+  news:{d:"更新、新聞。", p:"do_facts（fields 含 news）", j:{intent:"news", games:["Palworld"]}},
+  chat:{d:"閒聊、打招呼、道謝、問你會做什麼。", p:"固定回覆", j:{intent:"chat"}},
+  general:{d:"類型與術語的一般知識，例如「什麼是類魂」。模型寫短答，再附上代表作。", p:"do_general", j:{intent:"general", tags_any:["Souls-like"]}},
+  oos:{d:"和遊戲無關或做不到的事（下單、退款操作、其他商店價格）。", p:"固定回覆，說明能查什麼", j:{intent:"oos"}},
+  unknown_game:{d:"提到資料庫查不到的遊戲。", p:"unknown_text", j:{intent:"unknown_game", games:["（查不到的名稱）"]}},
+};
+let curIntent = "search";
+function drawIntent(){
+  $("#intentBtns").innerHTML = Object.keys(INTENTS).map(k => `<button type="button" data-k="${k}" aria-pressed="${k===curIntent}">${k}</button>`).join("");
+  const it = INTENTS[curIntent];
+  $("#intentDesc").textContent = it.d;
+  $("#intentPath").innerHTML = "執行路徑：<code>" + esc(it.p) + "</code>";
+  $("#intentJson").textContent = J(it.j);
+}
+
+/* ---------- 5. filters ---------- */
+const FG = [
+  {h:"價格", items:[["price_max / price_min","台灣區現價（元）"],["orig_min / orig_max","原價"],["free","true 只要免費、false 排除免費"],["discount_min","折扣下限（打 7 折＝30）"],["on_sale","正在打折"],["near_low_pct","距離史低幾 % 以內（0＝現在就是史低）"]]},
+  {h:"評價", items:[["pct_min","好評率下限"],["reviews_min / reviews_max","評論數（冷門＝最多 3000）"]]},
+  {h:"語言", items:[["zh","繁中介面"],["zh_audio","中文語音"]]},
+  {h:"人數與模式", items:[["players_min","至少幾人"],["coop / online_coop / local_coop","合作、線上合作、本機合作"],["split_screen","分割畫面"],["pvp","對戰"],["single","單人"],["mmo","大型多人"]]},
+  {h:"裝置與平台", items:[["deck","verified 或 playable"],["controller","支援手把"],["gpu_max","最低配備顯卡分數上限"],["mac / linux / vr","平台"]]},
+  {h:"時數與年份", items:[["hltb_max / hltb_min","主線通關時數（小時）"],["year_min / year_max","發行年份"],["exclude_early_access","排除搶先體驗"]]},
+  {h:"標籤（不在 filters 裡）", items:[["tags_all","全部都要有"],["tags_any","有一個就好，命中越前面的標籤分數越高"],["tags_none","排除（該款前 12 名標籤裡有就淘汰）"]]},
+];
+function drawFilters(){
+  $("#filterGrid").innerHTML = FG.map(g => `<div class="panel fgroup"><h4>${g.h}</h4><ul>${g.items.map(i => `<li><code>${i[0]}</code>：${i[1]}</li>`).join("")}</ul></div>`).join("");
+}
+
+/* ---------- 6. 排序決策 ---------- */
+function decide(){
+  const sim = $("#dSim").checked, ask = $("#dAsk").checked, login = $("#dLogin").checked, tags = $("#dTags").checked;
+  let v, w, bars = [];
+  if (sim) { v = "依相似度排序"; w = "相似推薦只看和參考遊戲有多像，不參考口味；不同帳號結果一樣。"; bars = [["相似度",100]]; }
+  else if (ask) { v = "照玩家講的方式排"; w = "玩家明講「最便宜」「最新」「神作」或「依價格排」，就照講的排。之後追加條件時，這個排序會沿用。"; bars = [["指定欄位",100]]; }
+  else if (login) { v = "依契合分排序"; w = "條件只決定誰入選。入選的遊戲依契合分的名次由高到低排；後 30% 不列。契合分相同時才看條件相關度。"; bars = [["契合分",100],["條件相關度","同分時"]]; }
+  else if (tags) { v = "依相關度排序"; w = "沒登入、有類型標籤：依標籤相關度排，相關度裡已經含好評率與評論數。附註提示登入後會依口味排序。"; bars = [["標籤相關度",65],["好評率與評論數",35]]; }
+  else { v = "依口碑排序"; w = "沒登入、只有硬性條件：依口碑（平滑過的好評率＋評論數）。附註提示登入後會依口味排序。"; bars = [["口碑",100]]; }
+  $("#dOut").textContent = v; $("#dWhy").textContent = w;
+  $("#dBars").innerHTML = bars.map(b => typeof b[1] === "number"
+    ? `<div class="barrow"><span>${b[0]}</span><div class="bar" style="width:${b[1]}%"></div><span>${b[1]}%</span></div>`
+    : `<div class="barrow"><span>${b[0]}</span><div class="note">${b[1]}</div><span></span></div>`).join("");
+}
+
+/* ---------- 7. 相似度 ---------- */
+function drawSim(){
+  const W = [["共玩（深玩 A 的人也深玩 B）",0.35],["標籤相似",0.30],["說明文字向量",0.15],["玩法向量",0.15],["EASE 品味模型（遊戲之間）",0.15],["時數抬升（lift）",0.10]];
+  $("#simBars").innerHTML = W.map(([n,x]) => `<div class="barrow" style="grid-template-columns:220px minmax(0,1fr) 46px"><span>${n}</span><div class="bar" style="width:${x/0.35*100}%"></div><span class="mono">${x.toFixed(2)}</span></div>`).join("")
+    + '<p class="note">權重合計超過 1，各分量先各自正規化；這裡的長度以最大權重 0.35 為滿格。</p>';
+}
+
+/* ---------- 9. 事件 ---------- */
+const EVS = {
+  status:{d:"進度提示。開始時「正在查資料…」，資料送完、開始寫解讀時帶 phase: interpreting。", j:{event:"status", data:{phase:"interpreting", stage:"writing", text:"資料已就緒，正在寫解讀…"}}},
+  text:{d:"文字段落。type 可以是 paragraph、note（附註，例如排序說明）。解讀也是 text，開頭是「解讀：」。", j:{event:"text", data:{block:{type:"paragraph", text:"符合條件的共 696 款，依你的口味列出最對味的 30 款："}, evidence:{}}}},
+  table:{d:"比較題的表格，由文字裡的 Markdown 表格轉出。", j:{event:"table", data:{block:{type:"table", "…":"…"}}}},
+  card:{d:"一張遊戲卡片。block 是這次推薦的欄位（理由、是否擁有、投入程度、契合度），game 是遊戲本身的資料，actions 是卡片上的按鈕。以下取自實測紀錄，game 欄位有刪減。", j:{event:"card", data:{block:{type:"card", appid:236090, reason:"在你的願望清單裡，正在 -80%；現價就是史低；好評最常提到劇情（42 則）。", owned:false, kind:"search", engagement:{hours:2.2, pct:34, level:"一般"}}, game:{appid:236090, name:"Dust: An Elysian Tail", price_twd:79, discount_pct:80, low_twd:79, review_pct:95.1, review_total:14287, deck:"verified", tags:["…"], "…":"…"}, actions:[{type:"price_alert", label:"降價時通知我", appid:236090}]}}},
+  followups:{d:"追問按鈕，最多 3 個。清單有結果時通常不給（避免重複已套用的條件）；零結果時給「拿掉「X」」；解讀會另外帶模型寫的追問。", j:{event:"followups", data:{items:["拿掉「繁中」","拿掉「300 元以下」"]}}},
+  done:{d:"這一輪結束。附上耗時等統計，前端據此停止讀取。", j:{event:"done", data:{turn_id:"…", thread_id:"…", status:"done", recipe:"gpa", latency_ms:11800}}},
+};
+let curEv = "card";
+function drawEv(){
+  $("#evBtns").innerHTML = Object.keys(EVS).map(k => `<button type="button" data-k="${k}" aria-pressed="${k===curEv}">${k}</button>`).join("");
+  $("#evDesc").textContent = EVS[curEv].d; $("#evJson").textContent = J(EVS[curEv].j);
+}
+
+drawArch(); drawScenBtns(); drawPipe(); bindSim(); drawIntent(); drawFilters(); decide(); drawSim(); drawEv();
+$("#intentBtns").addEventListener("click", e => { const b = e.target.closest("button"); if(!b) return; curIntent = b.dataset.k; drawIntent(); });
+$("#evBtns").addEventListener("click", e => { const b = e.target.closest("button"); if(!b) return; curEv = b.dataset.k; drawEv(); });
+["#dSim","#dAsk","#dLogin","#dTags"].forEach(s => $(s).addEventListener("change", decide));
+document.addEventListener("keydown", e => {
+  if (e.target.matches("input,textarea")) return;
+  const r = $("#sim").getBoundingClientRect();
+  if (r.top > innerHeight || r.bottom < 0) return;
+  if (e.key === "ArrowRight" && curStep < STAGES.length-1) { curStep++; drawPipe(); }
+  if (e.key === "ArrowLeft" && curStep > 0) { curStep--; drawPipe(); }
+});
+</script>
